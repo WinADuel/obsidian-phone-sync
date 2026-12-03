@@ -1,20 +1,26 @@
 {
-  "name": "obsidian-phone-sync",
-  "version": "0.3.0",
+  "name": "github-phone-sync",
+  "version": "0.3.1",
   "description": "Sync an Obsidian vault on iPhone with a GitHub repo through the GitHub API, alongside Obsidian Git on desktop.",
   "main": "main.js",
   "private": true,
   "scripts": {
     "dev": "node esbuild.config.mjs",
     "build": "tsc --noEmit && node esbuild.config.mjs production",
+    "lint": "eslint src",
+    "check-version": "node scripts/check-version.mjs",
     "test": "node --experimental-strip-types --no-warnings --test test/*.test.ts"
   },
   "license": "MIT",
   "devDependencies": {
+    "@eslint/js": "^9.39.5",
     "@types/node": "^22.0.0",
     "esbuild": "0.28.2",
+    "eslint": "^9.39.5",
+    "eslint-plugin-obsidianmd": "^0.6.0",
     "obsidian": "1.14.4",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "typescript-eslint": "^8.74.0"
   },
   "dependencies": {
     "node-diff3": "^3.2.1"

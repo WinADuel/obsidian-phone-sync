@@ -1,24 +1,53 @@
-# Publishes a release that BRAT can install on the iPhone, tagged with the
-# version in manifest.json. Run it from the Actions tab ("Run workflow").
+# Publishes a release tagged with the version in manifest.json. Runs on its own
+# after a push to main whose version has no release yet, so merging a PR that
+# bumps the version is all a release takes. It can also be run by hand from the
+# Actions tab ("Run workflow").
 name: Release
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: write
+  id-token: write
+  attestations: write
+concurrency: release
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run build
-      - run: npm test
-      - env:
+      - id: version
+        env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(node -p "require('./manifest.json').version")
-          gh release create "$version" main.js manifest.json --target "$GITHUB_SHA" --title "$version" --generate-notes
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh release view "$version" > /dev/null 2>&1; then
+            echo "Release $version already exists, nothing to publish."
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.version.outputs.new == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - if: steps.version.outputs.new == 'true'
+        run: |
+          npm ci
+          npm run check-version
+          npm run lint
+          npm run build
+          npm test
+      # Signed record that main.js was built here from this commit.
+      - if: steps.version.outputs.new == 'true'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: main.js
+      - if: steps.version.outputs.new == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: gh release create "$VERSION" main.js manifest.json --target "$GITHUB_SHA" --title "$VERSION" --generate-notes
