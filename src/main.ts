@@ -1,5 +1,5 @@
 import { App, debounce, Modal, Notice, Platform, Plugin, PluginSettingTab, Setting } from "obsidian";
-import { DEFAULT_EXCLUDES, PathFilter } from "./core/filter.ts";
+import { defaultExcludes, PathFilter } from "./core/filter.ts";
 import { pull } from "./core/pull.ts";
 import { sync, type SyncReport } from "./core/sync.ts";
 import { emptyState, type SyncState } from "./core/types.ts";
@@ -24,10 +24,10 @@ interface Settings {
 }
 
 const DEFAULT_SETTINGS: Settings = {
-  owner: "WinADuel",
-  repo: "Obsidian_Everything",
+  owner: "",
+  repo: "",
   branch: "main",
-  excludes: DEFAULT_EXCLUDES,
+  excludes: "",
   maxFileMB: 25,
   maxDeletes: 20,
   pullOnOpen: true,
@@ -36,7 +36,10 @@ const DEFAULT_SETTINGS: Settings = {
   allowOnDesktop: false,
 };
 
+// Kept from the plugin's old id so a saved token survives the rename.
 const TOKEN_ID = "obsidian-phone-sync-github-token";
+// The plugin's folder before the rename. Its settings and sync state are copied over once.
+const OLD_ID = "obsidian-phone-sync";
 const EDIT_QUIET_MS = 30_000;
 
 type Mode = "sync" | "pull" | "preview";
@@ -55,8 +58,12 @@ export default class PhoneSyncPlugin extends Plugin {
   private running = false;
 
   async onload(): Promise<void> {
-    const stored = ((await this.loadData()) ?? {}) as Partial<Stored>;
-    this.settings = { ...DEFAULT_SETTINGS, ...stored.settings };
+    const stored = ((await this.loadData()) ?? (await this.loadOldData()) ?? {}) as Partial<Stored>;
+    this.settings = {
+      ...DEFAULT_SETTINGS,
+      excludes: defaultExcludes(this.app.vault.configDir),
+      ...stored.settings,
+    };
     this.state = stored.state ?? emptyState();
     this.lastReport = stored.lastReport;
 
@@ -90,6 +97,22 @@ export default class PhoneSyncPlugin extends Plugin {
     });
   }
 
+  /** Settings and sync state saved under the plugin's old id, if this device has them. */
+  async loadOldData(): Promise<unknown> {
+    const path = `${this.app.vault.configDir}/plugins/${OLD_ID}/data.json`;
+    try {
+      if (!(await this.app.vault.adapter.exists(path))) return null;
+      const data = JSON.parse(await this.app.vault.adapter.read(path)) as Partial<Stored>;
+      // Old exclude lists name only the old folder; keep the new one from syncing too.
+      const own = `${this.app.vault.configDir}/plugins/${this.manifest.id}/`;
+      if (data.settings && !data.settings.excludes.includes(own)) data.settings.excludes += `\n${own}`;
+      await this.saveData(data);
+      return data;
+    } catch {
+      return null;
+    }
+  }
+
   isActiveHere(): boolean {
     return Platform.isMobile || this.settings.allowOnDesktop;
   }
@@ -118,8 +141,8 @@ export default class PhoneSyncPlugin extends Plugin {
       new Notice("Phone Sync is off on desktop, where Obsidian Git syncs. Turn it on in settings to use it here.");
       return;
     }
-    if (!this.getToken()) {
-      if (!auto) new Notice("Phone Sync: add a GitHub token in settings first.");
+    if (!this.getToken() || !this.settings.owner || !this.settings.repo) {
+      if (!auto) new Notice("Phone Sync: add a GitHub token, owner and repository in settings first.");
       return;
     }
     if (this.running) {
@@ -131,6 +154,7 @@ export default class PhoneSyncPlugin extends Plugin {
     try {
       const opts = {
         filter: new PathFilter(this.settings.excludes),
+        configDir: this.app.vault.configDir,
         maxFileBytes: this.settings.maxFileMB * 1024 * 1024,
         maxDeletes: this.settings.maxDeletes,
         dryRun: mode === "preview",
