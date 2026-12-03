@@ -54,6 +54,8 @@ npm test        # unit tests
 VAULT_REPO=/path/to/vault/checkout npm test   # also syncs a real vault with a temp phone folder and desktop clone
 ```
 
-To publish a release that BRAT installs, bump the version in `manifest.json`, `package.json` and `versions.json`, then run the **Release** workflow from the Actions tab. It tags the release with that version.
+Every pull request runs the version check, Obsidian's lint rules (`npm run lint`), the build and the tests.
+
+To publish a release, bump the version in `manifest.json`, `package.json` and `versions.json` in a PR. When it merges, the **Release** workflow tags a GitHub release with that version and attaches `main.js` and `manifest.json` with a build attestation. It skips versions that already have a release, and can also be run by hand from the Actions tab.
 
 The sync logic in `src/core` has no Obsidian imports and is tested in Node with in-memory fakes. `src/github.ts` and `src/obsidianFs.ts` connect it to GitHub and the vault.
